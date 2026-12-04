@@ -30,7 +30,7 @@ restart() はパッケージ自身も含めて sys.modules から破棄し、親
 """
 from __future__ import absolute_import
 
-__version__ = "0.9.2"
+__version__ = "0.9.3"
 
 _instance = None
 
@@ -99,6 +99,7 @@ def show():
         _instance = None
 
     _instance = ui.PlsCamViewWindow()
+    install_viewport_camera_switch()     # 0.9.3: 起動時(userSetup.py)に入れ損ねていても、ここで入る(もう動いていれば何もしない)
     return _instance
 
 
@@ -120,6 +121,74 @@ def close():
 
 def instance():
     return _instance
+
+
+# ---- 0.9.3: Maya 標準のビューポートにカメラの切替を出す(vpcamswitch。plsFxView と共通の仕組み) ----
+#   ・本体(見張り役)は Maya に 1 つだけ。plsFxView がもう動かしていれば、こちらは名乗るだけで何も足さない
+#   ・入り切りは 2 つのツールで共通(Maya の optionVar)。どちらの設定画面で変えても両方に効く
+#   ・このツール自身のウィンドウの中のビューには出さない(自前のカメラバーがある)
+def own_view_panels():
+    u"""plsCamView のウィンドウが持っているビュー(modelPanel)の名前。ここには切替を出さない。"""
+    out = set()
+    try:
+        win = _instance
+        if win is not None and win.exists():
+            for v in win.views.each_viewport():
+                if v.panel:
+                    out.add(v.panel)
+    except Exception:
+        pass
+    return out
+
+
+def _on_viewport_camera_switch_changed(on):
+    u"""入り切りが変わった(plsFxView の設定・右クリックからも来る) → 設定画面のスイッチを合わせる。"""
+    try:
+        win = _instance
+        if win is not None and win.exists():
+            win.sync_viewport_camera_switch(bool(on))
+    except Exception:
+        pass
+
+
+def install_viewport_camera_switch():
+    u"""Maya 標準のビューポートにカメラの切替を出す。plsFxView がもう出していれば、何もしない(1 つのビューに 1 つ)。"""
+    try:
+        from . import vpcamswitch
+        vpcamswitch.add_listener("plsCamView", _on_viewport_camera_switch_changed)
+        return vpcamswitch.install("plsCamView", panel_filter=own_view_panels)
+    except Exception as e:
+        print(u"[plsCamView] カメラの切替を Maya のビューに出せませんでした: {}".format(e))
+        return False
+
+
+def uninstall_viewport_camera_switch():
+    u"""このツールは「使わない」と名乗る(plsFxView が使っていれば、切替はそのまま残る)。"""
+    try:
+        from . import vpcamswitch
+        return vpcamswitch.uninstall("plsCamView")
+    except Exception:
+        return False
+
+
+def viewport_camera_switch_enabled():
+    try:
+        from . import vpcamswitch
+        return vpcamswitch.is_enabled()
+    except Exception:
+        return False
+
+
+def set_viewport_camera_switch(on):
+    u"""入り切り(plsFxView と共通の設定)。"""
+    try:
+        from . import vpcamswitch
+        vpcamswitch.add_listener("plsCamView", _on_viewport_camera_switch_changed)
+        vpcamswitch.install("plsCamView", panel_filter=own_view_panels)
+        return vpcamswitch.set_enabled(bool(on))
+    except Exception as e:
+        print(u"[plsCamView] カメラの切替の設定を変えられませんでした: {}".format(e))
+        return False
 
 
 def playblast_mp4(**overrides):
@@ -161,6 +230,9 @@ def reset_settings():
 
 def _teardown():
     u"""ウィンドウ・MEL フック・残骸 UI をすべて片付ける。"""
+    # 0.9.3: 読み直しの前に「使わない」と名乗る。使うツールが他に無ければ古い本体は止まり、読み直した後の
+    # show() で新しいコードの本体が動く(plsFxView が使っていれば、切替はそのまま残る)。
+    uninstall_viewport_camera_switch()
     try:
         from . import playblast_hook as _pbh
         _pbh.uninstall()

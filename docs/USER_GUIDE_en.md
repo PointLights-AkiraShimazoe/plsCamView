@@ -1,4 +1,4 @@
-# plsCamView – User Guide (v0.9.1)
+# plsCamView – User Guide (v0.9.3)
 
 > UI images in this guide are rendered offscreen with Qt from the actual implementation
 > (they are not screenshots of a running Maya session; the UI code is the same).
@@ -129,6 +129,18 @@ with **<** / **>**. The list refreshes automatically when a scene is opened; ref
 manually with the **camera-refresh icon** in the Views card (📷 with ↻).
 Turn the **standard cameras** switch off to hide persp / top / front / side from the list.
 Pick **＋ New** at the end of the list to create a standard Maya camera and switch only that view to it.
+
+### Switching cameras in Maya's own viewports (0.9.3)
+Maya's standard viewports also get a **‹ camera ›** switch, centred in the panel menu row
+(the View / Shading / Lighting … row). It works without opening the plsCamView window.
+
+![Camera switch in a Maya viewport](images/maya_view_camera_switch.png)
+
+- Step with **‹** / **›**, or click the camera name and pick from the list (the wheel steps too)
+- It appears automatically when Maya starts, and also on torn-off views (Panels > Tear Off Copy)
+- To hide it, turn off **Camera switch in Maya views** in the Views card, or right-click the switch
+- Views whose panel menu row is hidden get no switch. In a narrow row it shrinks, and is left out if it cannot fit
+- Viewport hotkeys keep working (the switch never takes keyboard focus)
 
 ### Adding and arranging views
 

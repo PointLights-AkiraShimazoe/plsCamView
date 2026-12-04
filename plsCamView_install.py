@@ -88,6 +88,11 @@ def install(create_shelf_button=True):
         shutil.copytree(os.path.join(src_scripts, TOOL_NAME),
                         os.path.join(payload, "scripts", TOOL_NAME),
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        # 0.9.3: 起動時の入口(scripts/userSetup.py。Maya 標準のビューポートにカメラの切替を出す用意)。
+        # 利用者自身の userSetup.py には触らない(モジュールの scripts フォルダの物は、Maya が別に実行する)。
+        startup_py = os.path.join(src_scripts, "userSetup.py")
+        if os.path.isfile(startup_py):
+            shutil.copy2(startup_py, os.path.join(payload, "scripts", "userSetup.py"))
         if os.path.isdir(src_icons):
             shutil.copytree(src_icons, os.path.join(payload, "icons"),
                             ignore=shutil.ignore_patterns("__pycache__"))
@@ -156,6 +161,19 @@ def install(create_shelf_button=True):
             cmds.warning(u"[{}] シェルフボタンの作成に失敗しました: {}".format(
                 TOOL_NAME, e))
 
+    # 0.9.3: Maya を再起動しなくても、Maya 標準のビューポートにカメラの切替が出るようにする
+    # (次の起動からは scripts/userSetup.py が同じことをする)。失敗しても導入は成功のまま。
+    try:
+        import importlib
+        _fn = getattr(importlib.import_module(TOOL_NAME), "install_viewport_camera_switch", None)
+        if _fn is not None:
+            _fn()
+    except Exception as e:
+        try:
+            cmds.warning(u"[{}] カメラの切替を Maya のビューに出せませんでした: {}".format(TOOL_NAME, e))
+        except Exception:
+            pass
+
     print(u"[{}] v{} をインストールしました: {}".format(TOOL_NAME, version, dest_dir))
     return dest_dir
 
@@ -163,6 +181,13 @@ def install(create_shelf_button=True):
 def uninstall():
     u"""導入したファイルを削除する。"""
     dest_dir, mod_file = _install_paths()
+    # 0.9.3: Maya 標準のビューポートのカメラ切替から手を引く(plsFxView が使っていれば、切替はそのまま残る)
+    try:
+        mod = sys.modules.get(TOOL_NAME)
+        if mod is not None and hasattr(mod, "uninstall_viewport_camera_switch"):
+            mod.uninstall_viewport_camera_switch()
+    except Exception:
+        pass
     for name in [m for m in list(sys.modules) if m == TOOL_NAME or
                  m.startswith(TOOL_NAME + ".")]:
         del sys.modules[name]

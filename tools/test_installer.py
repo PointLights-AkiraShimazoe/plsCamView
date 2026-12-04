@@ -189,6 +189,46 @@ class InstallerTests(unittest.TestCase):
         self.assertTrue(str(got).startswith(str(self.dest.resolve())),
                         u"import が導入先を解決しない: {}".format(got))
 
+    # ---- 0.9.3: Maya 標準のビューポートのカメラ切替(起動時の入口 scripts/userSetup.py) ----
+    def test_startup_entry_is_installed_next_to_the_package(self):
+        (self.src / 'scripts' / 'userSetup.py').write_text('# startup\n', encoding='utf8')
+        self.assertEqual(self.inst.install(False), str(self.dest))
+        # .mod の「scripts: scripts」が指すフォルダの直下 = Maya が起動時に読む場所
+        self.assertEqual((self.dest / 'scripts' / 'userSetup.py').read_text(encoding='utf8'), '# startup\n')
+        self.assertIn('scripts: scripts', self.mod.read_text(encoding='utf8'))
+
+    def test_install_without_startup_entry_still_works(self):
+        # 古い配布物(userSetup.py が無い)でも導入は通る
+        self.assertEqual(self.inst.install(False), str(self.dest))
+        self.assertFalse((self.dest / 'scripts' / 'userSetup.py').exists())
+
+    def test_install_shows_the_switch_without_restart(self):
+        pkg = self.src / 'scripts' / 'plsCamView'
+        (pkg / '__init__.py').write_text(
+            '__version__ = "1.8.0"\nCALLS = []\n'
+            'def install_viewport_camera_switch():\n    CALLS.append("install")\n    return True\n'
+            'def uninstall_viewport_camera_switch():\n    CALLS.append("uninstall")\n    return True\n',
+            encoding='utf8')
+        self._purge_camview_modules()
+        self.addCleanup(self._purge_camview_modules)
+        self.assertEqual(self.inst.install(False), str(self.dest))
+        mod = sys.modules['plsCamView']
+        self.assertEqual(mod.CALLS, ['install'])                    # 導入した版(導入先)の入口が 1 回
+        self.assertTrue(str(Path(mod.__file__).resolve()).startswith(str(self.dest.resolve())))
+        # アンインストール: 先に手を引いてから消す(plsFxView が使っていれば、切替はそのまま残る)
+        self.assertTrue(self.inst.uninstall())
+        self.assertEqual(mod.CALLS, ['install', 'uninstall'])
+        self.assertFalse(self.dest.exists())
+
+    def test_install_survives_a_failing_switch(self):
+        pkg = self.src / 'scripts' / 'plsCamView'
+        (pkg / '__init__.py').write_text(
+            '__version__ = "1.8.0"\n'
+            'def install_viewport_camera_switch():\n    raise RuntimeError("no Qt")\n', encoding='utf8')
+        self._purge_camview_modules()
+        self.addCleanup(self._purge_camview_modules)
+        self.assertEqual(self.inst.install(False), str(self.dest))   # 切替が出せなくても、導入は成功のまま
+
 
 if __name__ == '__main__':
     unittest.main()

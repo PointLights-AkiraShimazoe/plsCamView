@@ -835,16 +835,17 @@ class ToolBox(QtWidgets.QWidget):
 
     def _reflow_views(self, horizontal):
         g = self._viewsGrid
-        for w in (self._countRow, self._layoutBox, self.startupCamChk):
+        for w in (self._countRow, self._layoutBox, self.startupCamChk, self.vpCamSwitchChk):
             g.removeWidget(w)
         self._layoutBoxLay.setDirection(
             QtWidgets.QBoxLayout.TopToBottom if horizontal else QtWidgets.QBoxLayout.LeftToRight)
         if horizontal:
             # [配置(縦積み)] [ 1 2 3 4  ⟳ ]
             #                [ 標準カメラ     ]
-            g.addWidget(self._layoutBox, 0, 0, 2, 1, QtCore.Qt.AlignTop)
+            g.addWidget(self._layoutBox, 0, 0, 3, 1, QtCore.Qt.AlignTop)
             g.addWidget(self._countRow, 0, 1)
             g.addWidget(self.startupCamChk, 1, 1, QtCore.Qt.AlignLeft | QtCore.Qt.AlignTop)
+            g.addWidget(self.vpCamSwitchChk, 2, 1, QtCore.Qt.AlignLeft | QtCore.Qt.AlignTop)
             g.setColumnStretch(0, 0)
             g.setColumnStretch(1, 1)
         else:
@@ -856,6 +857,7 @@ class ToolBox(QtWidgets.QWidget):
             g.addWidget(self._countRow, 0, 0, 1, 2)
             g.addWidget(self._layoutBox, 1, 0, 1, 2, QtCore.Qt.AlignLeft)
             g.addWidget(self.startupCamChk, 2, 0, 1, 2, QtCore.Qt.AlignLeft)
+            g.addWidget(self.vpCamSwitchChk, 3, 0, 1, 2, QtCore.Qt.AlignLeft)
             g.setColumnStretch(0, 0)
             g.setColumnStretch(1, 1)
 
@@ -933,6 +935,13 @@ class ToolBox(QtWidgets.QWidget):
         self.startupCamChk.setToolTip(tr(u"persp / top / front / side をカメラ一覧に含める"))
         self.startupCamChk.toggled.connect(self._on_startup_cam_changed)
 
+        # 0.9.3: Maya 標準のビューポートにカメラの切替(‹ [カメラ ▾] ›)を出す。plsFxView と共通の設定
+        # (どちらで切り替えても、もう片方の表示も変わる)。設定ファイルではなく Maya の optionVar に持つ。
+        self.vpCamSwitchChk = style.ToggleSwitch(tr(u"Maya のビューにカメラ切替"))
+        self.vpCamSwitchChk.setToolTip(tr(
+            u"Maya 標準のビューポートのメニューの行に、カメラの切替(‹ カメラ名 ›)を出す"))
+        self.vpCamSwitchChk.toggled.connect(self._on_vp_cam_switch_changed)
+
         # ビュー数 + カメラ一覧の再取得(1 行にまとめる)
         self._countRow = QtWidgets.QWidget()
         row = QtWidgets.QHBoxLayout(self._countRow)
@@ -983,6 +992,21 @@ class ToolBox(QtWidgets.QWidget):
             return
         self.owner.data["showStartupCameras"] = self.startupCamChk.isChecked()
         self.owner.refresh_cameras()
+
+    def _on_vp_cam_switch_changed(self, *_):
+        if self._building:
+            return
+        from . import set_viewport_camera_switch
+        set_viewport_camera_switch(self.vpCamSwitchChk.isChecked())
+
+    def set_vp_cam_switch(self, on):
+        u"""スイッチの表示だけを合わせる(設定は書かない。plsFxView の設定や右クリックで変わったとき)。"""
+        was = self._building
+        self._building = True
+        try:
+            self.vpCamSwitchChk.setChecked(bool(on))
+        finally:
+            self._building = was
 
     # ------------------------------------------------------------------
     def _build_effects(self):
@@ -2276,6 +2300,11 @@ class ToolBox(QtWidgets.QWidget):
         try:
             self.dockPicker.setCurrent(data.get("dockArea", "right"))
             self.startupCamChk.setChecked(bool(data.get("showStartupCameras", True)))
+            try:
+                from . import viewport_camera_switch_enabled
+                self.vpCamSwitchChk.setChecked(bool(viewport_camera_switch_enabled()))
+            except Exception:
+                pass
 
             self.gateChk.setChecked(bool(data.get("gateEnabled", False)))
             self.gateMaskSec.setCollapsed(bool(data.get("gateMaskCollapsed", False)))
@@ -2693,6 +2722,11 @@ class PlsCamViewWindow(object):
             cmds.warning(u"[plsCamView] " + tr(u"Maya へ反映できないプリセットの項目があります"))
         return ok
 
+
+    def sync_viewport_camera_switch(self, on):
+        u"""0.9.3: 「Maya のビューにカメラ切替」の表示を、今の設定に合わせる。"""
+        if self.toolbox is not None:
+            self.toolbox.set_vp_cam_switch(on)
 
     def exists(self):
         try:

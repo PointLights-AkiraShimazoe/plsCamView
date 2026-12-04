@@ -196,6 +196,9 @@ JA_TO_EN = {
     u"縦並び": u"Stacked",
     u"ビューを{}に配置": u"Arrange views: {}",
     u"標準カメラ": u"Startup cameras",
+    u"Maya のビューにカメラ切替": u"Camera switch in Maya views",
+    u"Maya 標準のビューポートのメニューの行に、カメラの切替(‹ カメラ名 ›)を出す":
+        u"Show a camera switch (‹ camera ›) in the menu row of Maya's own viewports.",
     u"persp / top / front / side をカメラ一覧に含める":
         u"Include persp / top / front / side in the camera list.",
     u"カメラ一覧を読み直す(カメラを追加・削除したとき)":

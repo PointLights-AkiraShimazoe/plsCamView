@@ -14,7 +14,7 @@ Playblast 対象の固定、MP4 書き出しまでを 1 つのウィンドウで
 > switch that pins every playblast — from Maya's own menu or from your own Python
 > tools — to this view. MP4 export via ffmpeg. All state is persisted.
 
-**バージョン 0.9.2 ／ MIT License**
+**バージョン 0.9.3 ／ MIT License**
 
 📖 **全機能ガイド**: [日本語](docs/USER_GUIDE_ja.md) ／ **Full user guide**: [English](docs/USER_GUIDE_en.md)
 
@@ -113,7 +113,7 @@ plsCamView.playblast_mp4()    # ツールボックスの設定で MP4 書き出�
 
 | カード | 内容 |
 |---|---|
-| **Views** | ビュー数（1〜4）と配置（横並び / 縦並び / グリッド）、標準カメラの表示、カメラ一覧の再取得 |
+| **Views** | ビュー数（1〜4）と配置（横並び / 縦並び / グリッド）、標準カメラの表示、カメラ一覧の再取得、Maya のビューポートへのカメラ切替の表示 |
 | **Show** | All / None / Polygon のプリセット ＋ Joint / NurbsCurve スイッチ（全ビュー共通） |
 | **Shadow** | `Lighting > Shadows` の ON/OFF（このツールのビューだけ） |
 | **Effects** | SSAO / Anti-aliasing / Line AA（Viewport 2.0 の共通設定。一括 ON/OFF・調整プリセットつき） |
