@@ -39,6 +39,7 @@ from . import playblast_hook as pbh
 from . import mp4blast, multiblast
 from . import gate_overlay as go
 from . import views as vw
+from . import tsbbcam
 from . import style
 from . import i18n
 from .i18n import tr
@@ -2500,6 +2501,7 @@ class PlsCamViewWindow(object):
         # ToolBox 側の set_language は従来どおり残る)。
         i18n.set_language(str((self.data or {}).get("language", "system")))
         self._scriptJobs = []
+        self._tsbbWatch = tsbbcam.Watcher()      # TSBB に従うビューがある間だけ、時間の変化を見張る
         self._closing = False
         self._savePending = False
         self._saveTimerArmed = False
@@ -2613,6 +2615,7 @@ class PlsCamViewWindow(object):
         self.toolbox.pull(d)
         self.views.build_from_settings()
         self.refresh_cameras()
+        self.on_tsbb_changed()                   # 設定に「TSBB に従う」が残っていれば、見張りを始める(TSBB が無ければ、何もしない)
         self.apply_show(save=False)
         self.apply_shadows(save=False)
         self.toolbox.set_view_state(self.views.count(), self.views.layout)
@@ -2857,6 +2860,7 @@ class PlsCamViewWindow(object):
         if v.viewport.set_camera(cam):
             v.state["camera"] = cam
             v.bar.set_cameras(v.bar.real_cameras(), cam)
+            v.tsbb_sync()       # TSBB が入なら、今のフレームのカメラへ(cam は「選んでいるカメラ」になる)
             self.data["camera"] = cam
             self.apply_view_settings(v)
             if save:
@@ -3272,9 +3276,38 @@ class PlsCamViewWindow(object):
         except Exception:
             pass
 
+    # ---- TSBB(ブックマークごとのカメラ指定)----
+    def on_tsbb_changed(self):
+        u"""TSBB に従うビューが増えた・減った。1 つでもあれば時間の見張りを始め、無ければ外す。例外は外へ出さない。"""
+        try:
+            on = bool(self.views is not None and self.views.any_tsbb()) and not self._closing
+            if on:
+                self._tsbbWatch.start(self._on_tsbb_time)
+                self._on_tsbb_time(None)             # 今のフレームのカメラへ、すぐ合わせる
+            else:
+                self._tsbbWatch.stop()
+        except Exception:
+            pass
+
+    def _on_tsbb_time(self, frame=None):
+        if self._closing or self.views is None:
+            return
+        try:
+            if not self.views.any_tsbb():
+                self._tsbbWatch.stop()
+                return
+            if self.views.tsbb_tick(frame):
+                self.data["camera"] = self.target_camera() or self.data.get("camera")
+        except Exception:
+            pass
+
     def _kill_script_jobs(self):
         if cmds is None:
             return
+        try:
+            self._tsbbWatch.stop()
+        except Exception:
+            pass
         for jid in self._scriptJobs:
             try:
                 if cmds.scriptJob(exists=jid):

@@ -142,6 +142,21 @@ Maya's standard viewports also get a **‹ camera ›** switch, centred in the p
 - Views whose panel menu row is hidden get no switch. In a narrow row it shrinks, and is left out if it cannot fit
 - Viewport hotkeys keep working (the switch never takes keyboard focus)
 
+### Switching cameras per bookmark (0.9.4, with TSBB)
+When **TSBB (TimeSliderBookmarkBar) v1.0.2 or later** (sold separately) is installed, a **TSBB** switch appears next to the camera field.
+You pick the camera as before. With the switch ON, frames inside a TSBB bookmark that has a camera use that camera instead.
+
+- **ON**: during playback, scrubbing and Playblast, the view switches to the camera of the bookmark at the current frame, if that bookmark has one. The camera field reads "TSBB · camera name"
+- On frames outside any bookmark, and in bookmarks without a camera, the view uses **the camera picked in the camera field**
+- **OFF**: the view always uses the camera picked in the camera field
+- You can pick another camera while the switch is ON (also with **<** **>**). It becomes the camera used on frames that have no bookmark camera
+- Where bookmarks overlap, the one that starts later wins (with the same start, the shorter range)
+- The switch is per view (one view can switch to the TSBB cameras while another stays on a fixed camera)
+- The switch and the picked camera are saved, and are the same the next time you open the window
+- **The camera switch in Maya viewports** (the section above) has the same **TSBB** switch. Its ON / OFF is remembered only until Maya is closed
+- Without TSBB, or with TSBB v1.0.1 or earlier, the switch is not shown (same behaviour as 0.9.3)
+- Cameras are assigned to bookmarks in TSBB (see the TSBB manual)
+
 ### Adding and arranging views
 
 <p align="center"><img src="images/views.png" width="360" alt="views"></p>

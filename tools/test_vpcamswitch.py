@@ -7,7 +7,7 @@ import importlib.util, io, os, sys, unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'scripts', 'plsCamView', 'vpcamswitch.py')
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
-SHARED_SHA256 = '9ecc622a0f6f7feb7ceeb05d74f2254cc1b240112393fab4de53b8a278ceee23'
+SHARED_SHA256 = 'b3d444580dfd3654c4c906eac0c6db283e82b44f5946b8e68d3900a42c1abd70'
 
 
 class FakeCmds(object):
@@ -242,7 +242,7 @@ class Source(unittest.TestCase):
         self.assertIn('keep.append(q)', body)
 
     def test_hooks(self):
-        self.assertIn('vpcamswitch.install("plsCamView", panel_filter=own_view_panels)', self.init)
+        self.assertIn('vpcamswitch.install("plsCamView", panel_filter=own_view_panels, tsbb=_vp_tsbb())', self.init)
         self.assertIn('vpcamswitch.uninstall("plsCamView")', self.init)
         self.assertIn('vpcamswitch.add_listener("plsCamView", _on_viewport_camera_switch_changed)', self.init)
         self.assertIn('    _instance = ui.PlsCamViewWindow()\n    install_viewport_camera_switch()', self.init)

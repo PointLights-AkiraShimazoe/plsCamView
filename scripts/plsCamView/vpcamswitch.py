@@ -3,8 +3,14 @@ u"""
 vpcamswitch — Maya 標準のビューポートに、カメラの切替を出す
 =============================================================
 各 modelPanel のパネルメニュー(View / Shading / Lighting ...)の行の中央に
-    [‹] [📷 カメラ名 ▾] [›]
+    [‹] [📷 カメラ名 ▾] [›] [TSBB]
 を置く。パネルの高さは増やさない。アイコンの列とも重ならない。
+
+[TSBB] は、TSBB(TimeSliderBookmarkBar)のカメラ指定に対応した版が入っている時だけ出るスイッチ(API 2)。
+    入: ブックマークにカメラの指定があるフレームでは、そのカメラへ切り替える。指定が無いフレームは、カメラ欄で選んだカメラ。
+    切: いつも、カメラ欄で選んだカメラ。
+  TSBB との受け渡しは、ツール側が install(..., tsbb=<自分の tsbbcam モジュール>) で渡した物を使う(このファイルは、ツールの中のモジュールを読み込まない)。
+  入り切りは、Maya を閉じるまでの間だけ覚える(ビューごと)。TSBB が無い環境では、何も出さず、エラーも出さない。
 
 **このファイルは plsCamView と plsFxView の両方に、同じ中身で入る。**
 2 つのツールが同時に入っていても、切替は 1 つのビューに 1 つだけ出る:
@@ -24,6 +30,7 @@ from __future__ import absolute_import
 
 import gc
 import sys
+import time as _time
 import types
 
 try:
@@ -40,7 +47,7 @@ except Exception:                                   # Maya の外(試験)
     cmds = None
     omui = None
 
-API_VERSION = 1                                     # 中身を変えたら上げる(新しい方が動く)
+API_VERSION = 2                                     # 中身を変えたら上げる(新しい方が動く)。2 = TSBB のスイッチ
 REGISTRY_KEY = "_pls_vpcamswitch_registry"
 MANAGER_NAME = "plsVpCamSwitchManager"
 WIDGET_NAME = "plsVpCamSwitch"
@@ -62,7 +69,42 @@ def _registry():
         reg.manager = None          # 動いている本体
         reg.api = 0                 # 動いている本体の版
         sys.modules[REGISTRY_KEY] = reg
+    # API 2 で足した置き場(API 1 の版が先に作った置き場にも足す)
+    if not hasattr(reg, "tsbb"):
+        reg.tsbb = None             # TSBB との受け渡し(ツールの tsbbcam モジュール。無ければ None)
+    if not hasattr(reg, "tsbb_state"):
+        reg.tsbb_state = {}         # modelPanel 名 -> {"base": 選んでいるカメラ, "applied": 最後に合わせたカメラ}。ある = スイッチが入
     return reg
+
+
+TSBB_CHECK_SECONDS = 5.0     # TSBB が入っているかを調べ直す間隔(0.5 秒ごとの見回りのたびには調べない)
+_tsbb_seen = {"at": -1.0e9, "on": False}
+
+
+def _tsbb():
+    u"""TSBB との受け渡し(ツールが渡した tsbbcam)。無ければ None。"""
+    return getattr(_registry(), "tsbb", None)
+
+
+def tsbb_available():
+    u"""[TSBB] のスイッチを出すか。受け渡しが無い・TSBB が無い・古い時は False(例外は出さない)。"""
+    t = _tsbb()
+    if t is None:
+        return False
+    now = _time.time()
+    if 0.0 <= now - _tsbb_seen["at"] < TSBB_CHECK_SECONDS:
+        return _tsbb_seen["on"]
+    try:
+        on = bool(t.available())
+    except Exception:
+        on = False
+    _tsbb_seen["at"] = now
+    _tsbb_seen["on"] = on
+    return on
+
+
+def tsbb_states():
+    return _registry().tsbb_state
 
 
 def _alive(obj):
@@ -126,12 +168,16 @@ def is_running():
     return _alive(_registry().manager)
 
 
-def install(owner, panel_filter=None):
-    u"""ツールが「使う」と名乗る。もう動いていれば何もしない(古い版が動いていれば入れ替える)。"""
+def install(owner, panel_filter=None, tsbb=None):
+    u"""ツールが「使う」と名乗る。もう動いていれば何もしない(古い版が動いていれば入れ替える)。
+    tsbb = ツールの tsbbcam モジュール(available / usable / register / clear_cache / camera_at / Watcher を持つ物)。渡すと [TSBB] のスイッチが使える。"""
     reg = _registry()
     reg.owners.add(str(owner))
     if panel_filter is not None:
         reg.panel_filters[str(owner)] = panel_filter
+    if tsbb is not None:
+        reg.tsbb = tsbb
+        _tsbb_seen["at"] = -1.0e9
     return apply()
 
 
@@ -160,6 +206,7 @@ def apply():
             _stop(mgr)
         reg.manager = None
         reg.api = 0
+        reg.tsbb_state.clear()      # 切替を出さないなら、TSBB のスイッチも切(ビューのカメラは、その時のまま)
         return False
     if alive and reg.api >= API_VERSION:
         try:
@@ -313,8 +360,9 @@ def in_own_window(widget):
 # ==========================================================================
 #  置き方(Maya の外でも試せる計算だけの関数)
 # ==========================================================================
-def layout_switch(bar_width, menus_right, want_combo, arrow, gap, min_combo, margin):
+def layout_switch(bar_width, menus_right, want_combo, arrow, gap, min_combo, margin, fixed=0):
     u"""メニューの行の中での置き方を決める。
+    fixed       … 欄の右にいつも置く物の幅(間を含む。[TSBB] のスイッチ。無ければ 0)
     bar_width   … 行の幅
     menus_right … 一番右のメニューの右端(ここより左には置かない)
     want_combo  … カメラ名の欄の望ましい幅 / min_combo … これより狭くなるなら出さない
@@ -328,7 +376,7 @@ def layout_switch(bar_width, menus_right, want_combo, arrow, gap, min_combo, mar
         return None
     arrows = 2 * (arrow + gap)
     for show_arrows in (True, False):
-        extra = arrows if show_arrows else 0
+        extra = (arrows if show_arrows else 0) + int(fixed)
         combo = min(int(want_combo), room - extra)
         if combo < int(min_combo):
             continue
@@ -401,8 +449,54 @@ class _Arrow(QtWidgets.QAbstractButton):
         p.end()
 
 
+class _Toggle(QtWidgets.QAbstractButton):
+    u"""[TSBB] の入り切り。入の時は色が付く。"""
+
+    def __init__(self, text, parent=None):
+        super(_Toggle, self).__init__(parent)
+        self.setText(text)
+        self.setCheckable(True)
+        self._hover = False
+        self.setFocusPolicy(QtCore.Qt.NoFocus)      # ビューのホットキーを奪わない
+        self.setCursor(QtCore.Qt.PointingHandCursor)
+
+    def enterEvent(self, e):
+        self._hover = True
+        self.update()
+        super(_Toggle, self).enterEvent(e)
+
+    def leaveEvent(self, e):
+        self._hover = False
+        self.update()
+        super(_Toggle, self).leaveEvent(e)
+
+    def paintEvent(self, event):
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing, True)
+        H = float(self.height())
+        k = H / 20.0
+        r = QtCore.QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        on = self.isChecked()
+        if on:
+            p.setPen(QtGui.QPen(_qc(186, 215, 247, 0.45), 1.0))
+            p.setBrush(_qc(122, 86, 245, 1.0) if self._hover else _qc(102, 58, 243, 1.0))      # ツールの「入」の色(#663af3 / #7a56f5)
+        else:
+            p.setPen(QtGui.QPen(_qc(186, 215, 247, 0.30 if self._hover else 0.18), 1.0))
+            p.setBrush(_qc(186, 214, 247, 0.16 if self._hover else 0.06))
+        p.drawRoundedRect(r, H / 2.0, H / 2.0)
+        f = QtGui.QFont(self.font())
+        f.setPixelSize(max(8, int(round(10.5 * k))))
+        f.setBold(True)
+        p.setFont(f)
+        p.setPen(QtGui.QColor(255, 255, 255) if on else _qc(*_TEXT, a=1.0 if self._hover else 0.75))
+        p.drawText(QtCore.QRectF(self.rect()), QtCore.Qt.AlignCenter, self.text())
+        p.end()
+
+
 class _Combo(QtWidgets.QComboBox):
     u"""[📷] カメラ名(中央) [▾]。自前で描く。"""
+
+    tsbb_cam = None         # [TSBB] が入で、ブックマークのカメラで見ている間、そのカメラ(表示は「TSBB · カメラ名」)
 
     def __init__(self, parent=None):
         super(_Combo, self).__init__(parent)
@@ -458,6 +552,8 @@ class _Combo(QtWidgets.QComboBox):
         p.drawEllipse(QtCore.QPointF(ix + iw / 2.0, iy + ih / 2.0), 2.6 * k, 2.6 * k)
         # 名前(中央)
         name = (self.currentText() or u"").split("|")[-1] or u"—"
+        if self.tsbb_cam:
+            name = u"TSBB \u00b7 " + self.tsbb_cam.split("|")[-1]
         left, rightpad = 27.0 * k, 22.0 * k
         text_rect = QtCore.QRectF(left, 0, max(0.0, self.width() - left - rightpad), H)
         f = QtGui.QFont(self.font())
@@ -480,7 +576,7 @@ class _Combo(QtWidgets.QComboBox):
 
 
 class _Switch(QtWidgets.QWidget):
-    u"""1 つのビューの [‹] [カメラ名 ▾] [›]。メニューの行(QMenuBar)の子として置く。"""
+    u"""1 つのビューの [‹] [カメラ名 ▾] [›] [TSBB]。メニューの行(QMenuBar)の子として置く。"""
 
     def __init__(self, bar, panel):
         super(_Switch, self).__init__(bar)
@@ -491,11 +587,17 @@ class _Switch(QtWidgets.QWidget):
         self._prev = _Arrow(-1, self)
         self._combo = _Combo(self)
         self._next = _Arrow(+1, self)
+        self._tsbb = _Toggle(u"TSBB", self)
+        self._tsbb.setVisible(False)
+        self._tsbbShown = False
         self._prev.clicked.connect(self._on_prev)      # lambda で自分をつかまない(消えた後に控えが残らないように)
         self._next.clicked.connect(self._on_next)
         self._combo.activated.connect(self._on_activated)
+        self._tsbb.clicked.connect(self._on_tsbb_clicked)
         self._prev.setToolTip(_text(u"前のカメラ", u"Previous camera"))
         self._next.setToolTip(_text(u"次のカメラ", u"Next camera"))
+        self._tsbb.setToolTip(_text(u"入: TSBB のブックマークにカメラの指定があるフレームでは、そのカメラへ切り替える（指定が無いフレームは、カメラ欄で選んだカメラ）",
+                                    u"On: frames inside a TSBB bookmark that has a camera use that camera (other frames use the camera picked here)"))
         bar.installEventFilter(self)
         self.place()
         self.show()
@@ -551,12 +653,14 @@ class _Switch(QtWidgets.QWidget):
         for a in bar.actions():
             if a.isVisible():
                 menus_right = max(menus_right, bar.actionGeometry(a).right())
-        got = layout_switch(bar.width(), menus_right, int(190 * k), h, int(round(4 * k)), int(80 * k), int(round(12 * k)))
+        gap = int(round(4 * k))
+        tsbb_w = int(round(46 * k)) if self._tsbbShown else 0
+        got = layout_switch(bar.width(), menus_right, int(190 * k), h, gap, int(80 * k), int(round(12 * k)),
+                            fixed=(tsbb_w + gap) if tsbb_w else 0)
         if got is None:
             self.setVisible(False)
             return
         x, combo_w, arrows = got
-        gap = int(round(4 * k))
         self._prev.setVisible(arrows)
         self._next.setVisible(arrows)
         cx = 0
@@ -568,13 +672,34 @@ class _Switch(QtWidgets.QWidget):
         if arrows:
             self._next.setGeometry(total + gap, 0, h, h)
             total += gap + h
+        self._tsbb.setVisible(bool(tsbb_w))
+        if tsbb_w:
+            self._tsbb.setGeometry(total + gap, 0, tsbb_w, h)
+            total += gap + tsbb_w
         self.setGeometry(x, int((H - h) / 2), total, h)
         self.setVisible(True)
         self.raise_()
 
     # ---- 中身 -------------------------------------------------------------
-    def sync(self, cams, current):
-        u"""cams = カメラの一覧(transform 名)、current = このビューのカメラ(長い名前)。"""
+    def sync(self, cams, current, tsbb=False, state=None):
+        u"""cams = カメラの一覧(transform 名)、current = このビューのカメラ(長い名前)。
+        tsbb = [TSBB] のスイッチを出すか。state = スイッチが入の時の控え({"base": 選んでいるカメラ, ...})。切なら None。
+        入の間、欄に出すのは「選んでいるカメラ」。ビューがブックマークのカメラで見ている間は、表示に「TSBB · カメラ名」を出す。"""
+        on = bool(tsbb) and state is not None
+        if bool(tsbb) != self._tsbbShown:
+            self._tsbbShown = bool(tsbb)
+            self.place()
+        if self._tsbb.isChecked() != on:
+            self._tsbb.setChecked(on)
+        over = None
+        if on:
+            base = state.get("base") or current
+            if current and base and current != base:
+                over = current
+            current = base
+        if over != self._combo.tsbb_cam:
+            self._combo.tsbb_cam = over
+            self._combo.update()
         longs = [_long(c) for c in cams]
         if current and current not in longs:
             cams = list(cams) + [current.split("|")[-1]]
@@ -617,10 +742,117 @@ class _Switch(QtWidgets.QWidget):
             return
         try:
             if cmds.objExists(cam):
-                cmds.lookThru(self.panel, cam)
+                st = tsbb_states().get(self.panel)
+                if st is not None:
+                    # [TSBB] が入: 選んだのは「選んでいるカメラ」(指定が無いフレームで使う物)。今のフレームに指定があれば、ビューはそのカメラのまま
+                    st["base"] = _long(cam)
+                    tsbb_apply(self.panel)
+                else:
+                    cmds.lookThru(self.panel, cam)
                 cmds.setFocus(self.panel)           # キー操作をビューへ戻す
         except Exception as e:
             _log(u"lookThru {} -> {}: {}".format(self.panel, cam, e))
+
+    def _on_tsbb_clicked(self, *_):
+        try:
+            tsbb_set(self.panel, self._tsbb.isChecked())
+        except Exception as e:
+            _log(u"tsbb {}: {}".format(self.panel, e))
+        try:
+            mgr = _registry().manager
+            if _alive(mgr):
+                mgr.refresh_now()
+            cmds.setFocus(self.panel)
+        except Exception:
+            pass
+
+
+# ==========================================================================
+#  TSBB(ブックマークごとのカメラ指定)
+# ==========================================================================
+def _set_panel_camera(panel, cam):
+    try:
+        cmds.modelPanel(panel, e=True, camera=cam)
+        return True
+    except Exception:
+        pass
+    try:
+        cmds.lookThru(panel, cam)
+        return True
+    except Exception:
+        return False
+
+
+def tsbb_apply(panel, cam=False):
+    u"""[TSBB] が入のビューを、今のフレームのカメラへ合わせる。cam = そのフレームのブックマークのカメラ(False = ここで調べる。None = 指定なし)。
+    指定があり、そのカメラが存在する間はそのカメラ。それ以外は、選んでいるカメラ。ビューのカメラを替えたら True(例外は出さない)。"""
+    try:
+        st = tsbb_states().get(panel)
+        t = _tsbb()
+        if st is None or t is None or cmds is None:
+            return False
+        if cam is False:
+            cam = t.camera_at()
+        use = cam if (cam and cmds.objExists(cam)) else None
+        target = use or st.get("base")
+        if not target or not cmds.objExists(target):
+            return False
+        target = _long(target)
+        if cmds.nodeType(target) == "camera":
+            par = cmds.listRelatives(target, parent=True, fullPath=True) or []
+            target = par[0] if par else target
+        if target == panel_camera(panel):
+            st["applied"] = target
+            return False
+        if not _set_panel_camera(panel, target):
+            return False
+        st["applied"] = target
+        return True
+    except Exception:
+        return False
+
+
+def tsbb_set(panel, on):
+    u"""そのビューの [TSBB] を入り切りする。使えない TSBB(古い版など)だった時は、警告を 1 行出して切のまま。入にできたら True。"""
+    states = tsbb_states()
+    t = _tsbb()
+    if on:
+        ok = False
+        try:
+            ok = t is not None and bool(t.usable())
+        except Exception:
+            ok = False
+        if not ok:
+            states.pop(panel, None)
+            _tsbb_seen["at"] = -1.0e9       # 使えないと分かった: 次の見回りで調べ直す(スイッチを外す)
+            try:
+                cmds.warning(_text(u"[plsVpCamSwitch] この TSBB はカメラ指定に対応していません(TSBB v1.0.2 以上が必要)",
+                                   u"[plsVpCamSwitch] This TSBB does not support per-bookmark cameras (TSBB v1.0.2 or later is required)"))
+            except Exception:
+                pass
+            return False
+        try:
+            t.register()
+            t.clear_cache()
+        except Exception:
+            pass
+        states[panel] = {"base": panel_camera(panel), "applied": None}
+        tsbb_apply(panel)
+    else:
+        st = states.pop(panel, None)
+        try:
+            base = st.get("base") if st else None
+            if base and cmds.objExists(base) and _long(base) != panel_camera(panel):
+                _set_panel_camera(panel, base)      # 切: 選んでいるカメラへ戻す
+        except Exception:
+            pass
+    try:
+        mgr = _registry().manager
+        if _alive(mgr):
+            mgr.tsbb_changed()
+    except Exception:
+        pass
+    return bool(on)
 
 
 class _Manager(QtCore.QObject):
@@ -635,11 +867,46 @@ class _Manager(QtCore.QObject):
         self._timer.setInterval(TICK_MS)
         self._timer.timeout.connect(self._tick)
         self._timer.start()
+        self._watch = None              # [TSBB] が入のビューがある間だけ、時間の変化を見張る(ツールの tsbbcam.Watcher)
         QtCore.QTimer.singleShot(0, self._tick)
+        QtCore.QTimer.singleShot(0, self.tsbb_changed)     # 古い版から入れ替わった時: 入のビューが残っていれば、見張りを続ける
+
+    # ---- TSBB ----
+    def tsbb_changed(self):
+        u"""[TSBB] が入のビューが増えた・減った。1 つでもあれば時間の見張りを始め、無ければ外す(例外は出さない)。"""
+        try:
+            t = _tsbb()
+            if tsbb_states() and t is not None:
+                if self._watch is None:
+                    self._watch = t.Watcher()
+                self._watch.start(self._on_tsbb_time)
+            elif self._watch is not None:
+                self._watch.stop()
+                self._watch = None
+        except Exception as e:
+            _log(u"tsbb watch: {}".format(e), once="tsbbwatch")
+
+    def _on_tsbb_time(self, frame=None):
+        try:
+            states = tsbb_states()
+            t = _tsbb()
+            if not states or t is None:
+                return
+            cam = t.camera_at(frame)        # 指定が無いフレームは None
+            for panel in list(states.keys()):
+                tsbb_apply(panel, cam)
+        except Exception:
+            pass
 
     def shutdown(self):
         try:
             self._timer.stop()
+        except Exception:
+            pass
+        try:
+            if self._watch is not None:
+                self._watch.stop()
+                self._watch = None
         except Exception:
             pass
         for sw in list(self._items.values()):
@@ -687,6 +954,28 @@ class _Manager(QtCore.QObject):
         cams = list_cameras()
         excluded = self._excluded()
         seen = set()
+        # [TSBB]: 出すか(TSBB が無い・古いなら出さない。入のビューも黙って切にする)と、入のビューの控えの手入れ
+        has_tsbb = tsbb_available()
+        states = tsbb_states()
+        if states:
+            if not has_tsbb:
+                states.clear()
+            for panel in list(states.keys()):
+                st = states[panel]
+                try:
+                    if not cmds.modelPanel(panel, exists=True):
+                        states.pop(panel, None)
+                        continue
+                    cur = panel_camera(panel)
+                    base = st.get("base")
+                    if st.get("applied") and cur and cur != st["applied"]:
+                        st["base"] = cur            # ほかの操作(パネルのメニューなど)でカメラが替わった = それが「選んでいるカメラ」
+                    elif not base or not cmds.objExists(base):
+                        st["base"] = cur            # 選んでいたカメラが無くなった(シーンを開き直した等)
+                    tsbb_apply(panel)
+                except Exception:
+                    pass
+            self.tsbb_changed()
         for panel in visible_model_panels():
             if panel in excluded:
                 continue
@@ -706,7 +995,7 @@ class _Manager(QtCore.QObject):
                             old.deleteLater()
                     sw = _Switch(bar, panel)
                     self._items[panel] = sw
-                sw.sync(cams, panel_camera(panel))
+                sw.sync(cams, panel_camera(panel), has_tsbb, states.get(panel))
                 seen.add(panel)
             except Exception as e:      # 1 つのビューで失敗しても、ほかのビューは続ける
                 _log(u"{}: {}".format(panel, e), once=panel + str(e)[:60])

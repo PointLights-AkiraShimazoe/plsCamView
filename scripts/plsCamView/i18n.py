@@ -298,6 +298,8 @@ JA_TO_EN = {
     u"新規カメラを作成できませんでした: {}": u"Could not create a new camera: {}",
     u"新規カメラ {} を作成しましたが、このビューへ切り替えられませんでした": u"Created new camera {}, but could not switch this view to it",
     u"新規カメラを作成して、このビューへ切り替える": u"Create a new camera and switch this view to it",
+    u"入: TSBB のブックマークにカメラの指定があるフレームでは、そのカメラへ切り替える（指定が無いフレームは、カメラ欄で選んだカメラ）": u"On: frames inside a TSBB bookmark that has a camera use that camera (other frames use the camera picked here)",
+    u"この TSBB はカメラ指定に対応していません(TSBB v1.0.2 以上が必要)": u"This TSBB does not support per-bookmark cameras (TSBB v1.0.2 or later is required)",
     u"選択を取得できないため、新規カメラを作成しませんでした: {}": u"Could not read the selection, so no new camera was created: {}",
     u"Undo チャンクを開始できないため、新規カメラを作成しませんでした: {}": u"Could not open an undo chunk, so no new camera was created: {}",
     u"選択を取得できません": u"cannot read the selection",

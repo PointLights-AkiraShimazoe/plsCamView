@@ -30,7 +30,7 @@ restart() はパッケージ自身も含めて sys.modules から破棄し、親
 """
 from __future__ import absolute_import
 
-__version__ = "0.9.3"
+__version__ = "0.9.4"
 
 _instance = None
 
@@ -151,12 +151,21 @@ def _on_viewport_camera_switch_changed(on):
         pass
 
 
+def _vp_tsbb():
+    u"""Maya のビューのカメラ切替へ渡す、TSBB との受け渡し(このツールの tsbbcam)。読めなければ None(= [TSBB] のスイッチを出さない)。"""
+    try:
+        from . import tsbbcam
+        return tsbbcam
+    except Exception:
+        return None
+
+
 def install_viewport_camera_switch():
     u"""Maya 標準のビューポートにカメラの切替を出す。plsFxView がもう出していれば、何もしない(1 つのビューに 1 つ)。"""
     try:
         from . import vpcamswitch
         vpcamswitch.add_listener("plsCamView", _on_viewport_camera_switch_changed)
-        return vpcamswitch.install("plsCamView", panel_filter=own_view_panels)
+        return vpcamswitch.install("plsCamView", panel_filter=own_view_panels, tsbb=_vp_tsbb())
     except Exception as e:
         print(u"[plsCamView] カメラの切替を Maya のビューに出せませんでした: {}".format(e))
         return False
@@ -184,7 +193,7 @@ def set_viewport_camera_switch(on):
     try:
         from . import vpcamswitch
         vpcamswitch.add_listener("plsCamView", _on_viewport_camera_switch_changed)
-        vpcamswitch.install("plsCamView", panel_filter=own_view_panels)
+        vpcamswitch.install("plsCamView", panel_filter=own_view_panels, tsbb=_vp_tsbb())
         return vpcamswitch.set_enabled(bool(on))
     except Exception as e:
         print(u"[plsCamView] カメラの切替の設定を変えられませんでした: {}".format(e))
